@@ -167,6 +167,77 @@ IO 定时器与两个线程页的右键菜单会按当前状态置灰——已�
 
 ---
 
+## AI MCP 接口（WQArkMcp）
+
+`WQArkMcp.exe` 为无界面、零运行时依赖的 **只读** MCP Server（stdio JSON-RPC 2.0，协议版本 `2024-11-05`），同时支持无头 CLI 调用，供 AI Agent 与自动化流水线直接查询内核状态。
+
+> 默认严格只读：仅开放内核观测、回调/钩子检测、API 追踪采样与只读内存检查接口，不暴露写入、注入、结束进程或删除回调等破坏性操作。
+
+### 接入配置（MCP Client）
+
+将 `WQArkMcp.exe` 与 `WQARK.sys` 放在同一目录（需管理员权限运行），在支持 MCP 的客户端中添加：
+
+```json
+{
+  "mcpServers": {
+    "wqark": {
+      "command": "C:\\path\\to\\WQARK\\WQArkMcp.exe",
+      "args": ["--auto-load"]
+    }
+  }
+}
+```
+
+### 常用启动参数
+
+| 参数 | 说明 |
+|---|---|
+| `--mcp` | 以 stdio MCP Server 模式运行（默认） |
+| `--auto-load` | 若驱动未加载，自动通过 SCM 加载同目录 `WQARK.sys` |
+| `--driver-path <path>` | 指定 `WQARK.sys` 路径 |
+| `--cli <tool> [json]` | 无头命令行模式：直接调用单个工具并输出 JSON |
+| `--list-tools` | 打印所有 MCP 工具 Schema 定义 |
+| `--mock` | 无驱动演示/联调模式（返回模拟数据） |
+
+### MCP 工具清单（12 个只读工具）
+
+| 工具名 | 用途 | 关键参数 |
+|---|---|---|
+| `wqark_status` | 检查驱动连接状态、系统 Build 号与内核内存布局 | `include_memory_layout` |
+| `wqark_list_processes` | 多源交叉比对枚举进程，支持过滤与分页 | `filter`、`pid`、`only_hidden`、`limit`、`offset` |
+| `wqark_hidden_processes` | 直接返回枚举源不一致的疑似隐藏进程 | 无 |
+| `wqark_process_inspect` | 只读查看指定进程的模块、线程（含隐藏检测）、句柄或内存 | `pid`、`section`（`modules`/`threads`/`handles`/`memory`）、`limit`、`offset` |
+| `wqark_list_drivers` | 双源枚举内核驱动并标记隐藏驱动 | `filter`、`only_hidden`、`limit`、`offset` |
+| `wqark_driver_integrity` | 查询驱动 28 项 IRP 派遣表（附所属模块）及加载/卸载记录 | `action`（`irp_table`/`load_history`/`unload_history`）、`driver_object`、`limit` |
+| `wqark_kernel_hooks` | 检测 SSDT、Shadow SSDT 与对象钩子 | `scope`（`all`/`ssdt`/`shadow_ssdt`/`object`）、`only_hooked`、`limit` |
+| `wqark_kernel_callbacks` | 枚举系统回调、NMI、MiniFilter、WFP、DPC/IO 定时器、工作线程与系统线程 | `type`（`notify`/`nmi`/`minifilter`/`wfp`/`dpc`/`iotimer`/`work_threads`/`system_threads`）、`limit`、`offset` |
+| `wqark_device_tree` | 遍历驱动对象、设备对象与设备附加栈 | `level`（`drivers`/`devices`/`stack`）、`driver_object`、`device_object`、`limit` |
+| `wqark_kernel_api_trace` | 控制与轮询内核 API 调用追踪 | `action`（`start`/`poll`/`clear`/`stop`）、`pid`、`process_name`、`capture_stack`、`limit` |
+| `wqark_read_kernel_memory` | 严格只读读取内核内存（仅允许规范内核地址，单次上限 64KB） | `address`、`size` |
+| `wqark_snapshot` | 保存只读内核状态快照或对比两次快照差异 | `action`（`save`/`diff`）、`path`、`target_path` |
+
+### 命令行示例
+
+```powershell
+# 查看工具列表
+.\WQArkMcp.exe --list-tools
+
+# 查询驱动状态
+.\WQArkMcp.exe --auto-load --cli wqark_status
+
+# 检测隐藏进程
+.\WQArkMcp.exe --cli wqark_hidden_processes
+
+# 只读检查内核地址（示例）
+.\WQArkMcp.exe --cli wqark_read_kernel_memory '{"address":"0xfffff80001000000","size":64}'
+
+# 保存基线并对比快照
+.\WQArkMcp.exe --cli wqark_snapshot '{"action":"save","path":"base.json"}'
+.\WQArkMcp.exe --cli wqark_snapshot '{"action":"diff","path":"base.json","target_path":"after.json"}'
+```
+
+---
+
 ## 截图
 
 ![进程完整信息](images/26-process-commandline.png)
